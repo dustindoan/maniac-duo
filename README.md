@@ -33,10 +33,16 @@ several rooms simultaneously. Puzzles, cutscenes and endings are the original on
   relay keeps each game's best score and the players' initials.
 - The browser client: front page (activity, your ROM, new game, the board), each game's page,
   split or shared screen, D-pad/gamepad controls, inventory overlay.
+- Characters' voices (`src/voices`): who sounds like what, the game's text made sayable, and
+  saying a line as a character. The speech model and the voices themselves are Gradium's.
 
 ## Calls
 
-Nothing external. The browser talks only to the relay server it was served from.
+Nothing external, unless a player asks for the character voices: then their browser fetches the
+[Phonon](https://huggingface.co/gradium/phonon-31m-en) speech model and voices from Hugging Face,
+pinned to fixed commits (`src/voices/files.ts`), once, and keeps them. Lines are made in the
+browser, so nothing from the ROM leaves it. Otherwise the browser talks only to the relay server it
+was served from.
 
 ## Exposes
 
@@ -61,6 +67,10 @@ WS   /api/play?token=      server -> welcome {player, game, tick, log, online}
                                      score {reached}   (milestones this run has reached; src/score)
 ```
 
+The web client is served from `dist/web`: any other address is its page, except under `/voices/`,
+where the program our voices run on (phonon-tts) is served with its licences, and a missing file is
+a 404.
+
 Every limit in `src/server/limits.ts` can be overridden with the `LIMITS` environment variable
 (JSON, e.g. `LIMITS='{"activeGames":800}'`).
 
@@ -77,6 +87,7 @@ bun tools/render.ts 1 44            # room backgrounds and a costume sheet to ou
 bun tools/sound.ts 55 13            # sounds and music to out/sound*.wav
 bun tools/run.ts 3000               # boot headless and log rooms and messages per frame
 bun tools/loadtest.ts --url http://127.0.0.1:8790 --stages 100,500,1000   # simulated games against a relay
+bun tools/check-voices.ts           # download the voices' pinned files and check them (no ROM; run when a pin changes)
 ```
 
 ## Run it
@@ -135,6 +146,12 @@ At a keypad (or a phone's dial), the D-pad moves an outline between the buttons,
 outlined one, and B leaves without entering a code. The original has no way out, and a wrong code
 at the lab's inner door blows up the house.
 
+Characters speak their lines as they appear on your screen, in the browser's own voices. The front
+page and each game's page offer better ones, a voice of their own for each character made in your
+browser by a speech model: a download of 75 MB, once, which the browser then keeps. They're used
+only on a device that makes speech at least twice as fast as it plays; otherwise, and until
+they're ready, the browser's voices speak. "Forget the voices" on the front page deletes them.
+
 On a phone you see only your own kid's screen, with a see-through D-pad, B and A over it that work
 like the keyboard, and Skip and Mute in the top corner. Tapping the game still works.
 
@@ -152,6 +169,8 @@ world matches at every step; `test/server.test.ts` runs two real WebSocket clien
 `test/dave.test.ts` gets Bernard caught and checks Dave holds the brick for him;
 `test/score.test.ts` scores the winning route, and `test/scoreboard.test.ts` and
 `test/limits.test.ts` check the board and the limits against a real relay.
+`test/own-voices.test.ts` checks the voices' pins, text and resampling, and how lines go to our
+voices or the browser's, without a browser.
 
 The load test needs a relay started with its creation limits raised (see the top of
 `tools/loadtest.ts`). Its simulated players send about twice as many moves as real ones. On the
@@ -174,6 +193,7 @@ bunx tsc --noEmit
 | `src/verbs` | Verb affordances and D-pad focus/suggestions |
 | `src/server` | Relay server, SQLite store, protocol, limits |
 | `src/score` | The points table and the scorer for the high-score board |
+| `src/voices` | Our voices: the cast, pinned files, text made sayable, and the speaker (the only code that knows phonon-tts) |
 | `src/web` | Browser client |
 | `test` | Unit tests and the playthrough route |
 | `tools` | CLIs above, PNG encoder, web build |
@@ -183,3 +203,7 @@ bunx tsc --noEmit
 GPL-3.0-or-later (see [LICENSE](LICENSE)): the engine and sound follow ScummVM's SCUMM implementation and NES player, and
 resource tables come from [gmarty/scumm-nes](https://github.com/gmarty/scumm-nes) (Blue Oak 1.0.0).
 *Maniac Mansion* is © Lucasfilm Games; you need your own copy.
+
+The character voices use [phonon-tts](https://www.npmjs.com/package/phonon-tts) (MIT or Apache-2.0,
+served with its licence files under `/voices/`), and the Phonon 31m model and voices by Gradium
+(Apache-2.0), which players' browsers fetch from Hugging Face.

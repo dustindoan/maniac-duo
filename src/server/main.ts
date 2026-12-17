@@ -1,4 +1,6 @@
-// HTTP + WebSocket relay. Serves the web client from dist/web and the game API under /api.
+// HTTP + WebSocket relay. Serves the web client from dist/web (any address is its page, except
+// under /voices/, the program our voices run on, where a missing file is a 404) and the game API
+// under /api.
 //
 //   POST /api/games                 {kids, extra?, romCrc} -> {game, seats}   (one join token per player)
 //   GET  /api/games/:id?token=…     game info for a seat holder (seat 1 also gets seat 2's invite)
@@ -178,6 +180,12 @@ export function createServer({ port = 8787, dbPath = 'data/games.sqlite', webRoo
 async function serveStatic(root: string, path: string): Promise<Response> {
   const rel = normalize(path === '/' ? '/index.html' : path).replace(/^(\.\.[/\\])+/, '');
   let file = join(root, rel);
+  // The program our voices run on (src/voices/files.ts): a missing file is missing, never the page,
+  // which a worker would try to run. Its version is in its path, so a file there never changes.
+  if (rel.startsWith('/voices/')) {
+    if (!existsSync(file) || !statSync(file).isFile()) return new Response('Not found', { status: 404 });
+    return new Response(Bun.file(file), { headers: { 'cache-control': 'public, max-age=31536000, immutable' } });
+  }
   if (!existsSync(file) || !rel.includes('.')) file = join(root, 'index.html');
   if (!existsSync(file)) return new Response('Build the client first: bun run build:web', { status: 404 });
   return new Response(Bun.file(file));

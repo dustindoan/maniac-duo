@@ -17,11 +17,12 @@ const MAX_SKEW = 0.02;
 /** Skew per second of lead beyond LEAD. */
 const SKEW_GAIN = 0.1;
 /**
- * The mix. The game's audio sits under the browser's speech (which can't go louder than full),
- * and within it the music sits under the sound effects; a chip channel counts as music or effect
- * by whoever last played on it.
+ * The mix. The game's audio sits under the characters' voices (the browser's speech can't go
+ * louder than full, and ours play at full too), and within it the music sits under the sound
+ * effects; a chip channel counts as music or effect by whoever last played on it.
  */
 const VOLUME = 0.35;
+const SPEECH_VOLUME = 1;
 const MIX = { music: 0.6, effects: 1.5 };
 /** Footsteps peak about as loud as the game's door sounds, but they're short. */
 const STEP_VOLUME = 0.17;
@@ -36,6 +37,7 @@ export class AudioOut {
   /** Fractional samples carried between frames when the rate isn't a multiple of 60. */
   private carry = 0;
   private stepSound: AudioBuffer | null = null;
+  private speechGain: GainNode | null = null;
   muted = false;
 
   constructor() {
@@ -70,9 +72,22 @@ export class AudioOut {
     src.start();
   }
 
+  /** Where our own voices play: over the game's sound, and silent while muted. Null until sound is allowed. */
+  speech(): AudioNode | null {
+    const { ctx } = this;
+    if (!ctx) return null;
+    if (!this.speechGain) {
+      this.speechGain = ctx.createGain();
+      this.speechGain.gain.value = this.muted ? 0 : SPEECH_VOLUME;
+      this.speechGain.connect(ctx.destination);
+    }
+    return this.speechGain;
+  }
+
   toggleMute() {
     this.muted = !this.muted;
     if (this.gain) this.gain.gain.value = this.muted ? 0 : VOLUME;
+    if (this.speechGain) this.speechGain.gain.value = this.muted ? 0 : SPEECH_VOLUME;
     try {
       localStorage.setItem(MUTE_KEY, this.muted ? '1' : '0');
     } catch {}

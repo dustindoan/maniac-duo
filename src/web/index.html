@@ -71,6 +71,10 @@
         align-items: center;
         margin: 12px 0;
       }
+      /* Or its display would show it: the invite row for player 2, the voice offer's buttons. */
+      .row[hidden] {
+        display: none;
+      }
       .error {
         color: #ff8a7a;
         min-height: 1.5em;
@@ -93,6 +97,15 @@
       section + section,
       #board {
         margin-top: 20px;
+      }
+      #voice-offer {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 12px 16px;
+        margin: 0 0 20px;
+      }
+      #voice-offer p {
+        margin: 0;
       }
       .small {
         font-size: 13px;
@@ -372,8 +385,14 @@
           </div>
           <p id="lobby-error" class="error"></p>
         </div>
+        <!-- Moved to where it's needed: the front page, or a game's page. -->
+        <div id="voice-offer" hidden>
+          <p><strong>Character voices.</strong> Hear each character in a voice of their own, made in your browser by <a href="https://huggingface.co/gradium/phonon-31m-en">Phonon</a>. One download of <span id="voices-size">75</span> MB, mostly from Hugging Face.</p>
+          <div id="voices-ask" class="row"><button id="voices-get">Get the voices</button><button id="voices-not-now" class="link">Not now</button></div>
+          <p id="voices-status" class="lede"></p>
+        </div>
         <div id="board"></div>
-        <p class="lede small"><button id="forget-rom" class="link" hidden>Forget my ROM</button></p>
+        <p class="lede small"><button id="forget-rom" class="link" hidden>Forget my ROM</button> <button id="voices-link" class="link" hidden></button></p>
       </section>
 
       <section id="gamepage" hidden>
