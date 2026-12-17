@@ -43,8 +43,9 @@ Nothing external. The browser talks only to the relay server it was served from.
 HTTP and WebSocket, from `src/server/main.ts` (types in `src/server/protocol.ts`):
 
 ```
-POST /api/games            {kids: [kid, kid], romCrc}   -> 201 {game, seats: [{player, kid, token}]}
-                           game: {id, kids, seed, romCrc, rules, createdAt}   (rules: see src/story)
+POST /api/games            {kids: [kid, kid], extra?: [kid, ...], romCrc}   -> 201 {game, seats: [{player, kid, token}]}
+                           game: {id, kids, extra, seed, romCrc, rules, createdAt}   (rules: see src/story)
+                           extra: kids in the group whom nobody plays; no kid may appear twice
 GET  /api/games/:id?token= -> {game, player, online, invite?}   (invite: seat 2's token, for seat 1)
 GET  /api/seat?token=      -> the same, from the token alone
 GET  /api/stats            -> {playing, players}   (games with someone connected, seats connected)

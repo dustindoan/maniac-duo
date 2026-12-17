@@ -12,6 +12,8 @@ export const TICK_HZ = 15;
 export interface GameInfo {
   id: string;
   kids: KidName[];
+  /** Kids in the group whom nobody plays (SessionOptions.extra); none in games from before them. */
+  extra: KidName[];
   seed: number;
   /** CRC-32 of the PRG data, so both players run the same ROM. */
   romCrc: number;
@@ -46,6 +48,8 @@ export type ClientMessage =
 
 export interface CreateGameRequest {
   kids: KidName[];
+  /** Optional in the request: kids who come along whom nobody plays. */
+  extra: KidName[];
   romCrc: number;
 }
 
@@ -116,10 +120,15 @@ export function parseCommand(raw: unknown, player: number): Command | null {
 export function parseCreate(raw: unknown): CreateGameRequest | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
-  if (!Array.isArray(r.kids) || r.kids.length !== 2 || !r.kids.every((k) => typeof k === 'string' && KID_NAMES.has(k))) return null;
-  if (r.kids[0] === r.kids[1]) return null;
+  const isKid = (k: unknown) => typeof k === 'string' && KID_NAMES.has(k);
+  const extra = r.extra ?? [];
+  if (!Array.isArray(r.kids) || r.kids.length !== 2 || !r.kids.every(isKid)) return null;
+  if (!Array.isArray(extra) || !extra.every(isKid)) return null;
+  // Nobody is in the group twice, which also leaves room for every kid nobody plays.
+  const party = [...r.kids, ...extra];
+  if (new Set(party).size !== party.length) return null;
   if (typeof r.romCrc !== 'number') return null;
-  return { kids: r.kids as KidName[], romCrc: r.romCrc };
+  return { kids: r.kids as KidName[], extra: extra as KidName[], romCrc: r.romCrc };
 }
 
 /** Validate a client's world fingerprint; the server passes it on without interpreting it. */

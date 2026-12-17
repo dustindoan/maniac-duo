@@ -3,11 +3,12 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from '../src/server/main';
-import type { CreateGameResponse, ServerMessage } from '../src/server/protocol';
+import type { CreateGameResponse, SeatInfo, ServerMessage } from '../src/server/protocol';
 import { Store } from '../src/server/store';
 import { RULES } from '../src/story';
 
-const { server, relays } = createServer({ port: 0, dbPath: ':memory:', webRoot: '/nonexistent' });
+// These tests create more games than one address may at once; test/limits.test.ts covers that limit.
+const { server, relays } = createServer({ port: 0, dbPath: ':memory:', webRoot: '/nonexistent', limits: { createBurst: 20 } });
 const base = `http://localhost:${server.port}`;
 afterAll(() => server.stop(true));
 
@@ -27,9 +28,34 @@ function connect(token: string) {
 }
 
 describe('relay server', () => {
+  const create = (body: unknown) => fetch(`${base}/api/games`, { method: 'POST', body: JSON.stringify(body) });
+
   test('rejects bad games and unknown tokens', async () => {
-    expect((await fetch(`${base}/api/games`, { method: 'POST', body: JSON.stringify({ kids: ['bernard', 'bernard'], romCrc: 1 }) })).status).toBe(400);
+    expect((await create({ kids: ['bernard', 'bernard'], romCrc: 1 })).status).toBe(400);
+    // Kids nobody plays: real kids, and nobody in the group twice.
+    expect((await create({ kids: ['bernard', 'michael'], extra: ['michael'], romCrc: 1 })).status).toBe(400);
+    expect((await create({ kids: ['bernard', 'michael'], extra: ['razor', 'razor'], romCrc: 1 })).status).toBe(400);
+    expect((await create({ kids: ['bernard', 'michael'], extra: ['dave'], romCrc: 1 })).status).toBe(400);
+    expect((await create({ kids: ['bernard', 'michael'], extra: 'razor', romCrc: 1 })).status).toBe(400);
     expect((await fetch(`${base}/api/play?token=nope`)).status).toBe(401);
+  });
+
+  test('a game keeps its kids nobody plays, and every seat hears of them', async () => {
+    const res = await create({ kids: ['bernard', 'michael'], extra: ['razor'], romCrc: 1 });
+    expect(res.status).toBe(201);
+    const { game, seats } = (await res.json()) as CreateGameResponse;
+    expect(game.extra).toEqual(['razor']);
+    expect(seats.map((s) => s.kid)).toEqual(['bernard', 'michael']);
+    const info = (await (await fetch(`${base}/api/seat?token=${seats[1].token}`)).json()) as SeatInfo;
+    expect(info.game.extra).toEqual(['razor']);
+    const p2 = connect(seats[1].token);
+    await p2.until((m) => m.some((x) => x.type === 'welcome'));
+    const welcome = p2.msgs.find((x) => x.type === 'welcome')!;
+    expect(welcome.type === 'welcome' && welcome.game.extra).toEqual(['razor']);
+    p2.ws.close();
+    // Leaving them out is fine: a game with none.
+    const plain = (await (await create({ kids: ['wendy', 'jeff'], romCrc: 1 })).json()) as CreateGameResponse;
+    expect(plain.game.extra).toEqual([]);
   });
 
   test('two players share one ordered command stream; a late joiner gets the log', async () => {
@@ -117,7 +143,7 @@ describe('relay server', () => {
     again.ws.close();
   });
 
-  test('games from before rules existed keep the original story', () => {
+  test('games from before rules existed keep the original story, and nobody else comes along', () => {
     const path = `${tmpdir()}/maniac-rules-${process.pid}.sqlite`;
     const old = new Database(path, { create: true });
     old.exec(`CREATE TABLE games (id TEXT PRIMARY KEY, kids TEXT NOT NULL, seed INTEGER NOT NULL, rom_crc INTEGER NOT NULL,
@@ -127,8 +153,10 @@ describe('relay server', () => {
     try {
       const store = new Store(path);
       expect(store.game('old')!.rules).toBe(0);
-      store.createGame({ id: 'new', kids: ['wendy', 'jeff'], seed: 8, romCrc: 1, rules: RULES, createdAt: 0 }, []);
+      expect(store.game('old')!.extra).toEqual([]);
+      store.createGame({ id: 'new', kids: ['wendy', 'jeff'], extra: ['razor'], seed: 8, romCrc: 1, rules: RULES, createdAt: 0 }, []);
       expect(store.game('new')!.rules).toBe(RULES);
+      expect(store.game('new')!.extra).toEqual(['razor']);
       store.db.close();
     } finally {
       for (const f of [path, `${path}-wal`, `${path}-shm`]) rmSync(f, { force: true });

@@ -1,6 +1,6 @@
 // HTTP + WebSocket relay. Serves the web client from dist/web and the game API under /api.
 //
-//   POST /api/games                 {kids, romCrc} -> {game, seats}   (one join token per player)
+//   POST /api/games                 {kids, extra?, romCrc} -> {game, seats}   (one join token per player)
 //   GET  /api/games/:id?token=…     game info for a seat holder (seat 1 also gets seat 2's invite)
 //   GET  /api/seat?token=…          the same, from the token alone (what an invite link carries)
 //   GET  /api/stats                 {playing, players}: games being played now, and players online
@@ -73,11 +73,11 @@ export function createServer({ port = 8787, dbPath = 'data/games.sqlite', webRoo
       const address = clientAddress(req, srv.requestIP(req)?.address);
       if (url.pathname === '/api/games' && req.method === 'POST') {
         const body = parseCreate(await req.json().catch(() => null));
-        if (!body) return json({ error: 'expected {kids: [kid, kid], romCrc}' }, 400);
+        if (!body) return json({ error: 'expected {kids: [kid, kid], extra?: [kid, ...], romCrc}, with no kid twice' }, 400);
         if (!creates.take(address)) return json({ error: "You've created a lot of games just now. Try again in a few minutes." }, 429);
         if (dbPath !== ':memory:' && dbBytes() > limits.maxDbBytes) return json({ error: 'This server is full. Try again later.' }, 503);
         if (!allCreates.take()) return json({ error: 'Lots of games are being created right now. Try again in a few minutes.' }, 503);
-        const game: GameInfo = { id: gameId(), kids: body.kids, seed: randomBytes(4).readUInt32LE() || 1, romCrc: body.romCrc, rules: RULES, createdAt: Date.now() };
+        const game: GameInfo = { id: gameId(), kids: body.kids, extra: body.extra, seed: randomBytes(4).readUInt32LE() || 1, romCrc: body.romCrc, rules: RULES, createdAt: Date.now() };
         const seats: Seat[] = body.kids.map((kid, i) => ({ player: i + 1, kid, token: token() }));
         store.createGame(game, seats);
         return json({ game, seats } satisfies CreateGameResponse, 201);
