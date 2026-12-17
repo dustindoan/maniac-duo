@@ -13,6 +13,7 @@ import { renderBoard, renderSummary } from './board';
 import { TICK_HZ } from '../server/protocol';
 import { AudioOut } from './audio';
 import { Footfalls } from './footsteps';
+import { ownVoices, offerVoices, voicesLink } from './voice-offer';
 import { Voices } from './voices';
 import { type Button, type Pad, PlayerUI } from './player-ui';
 import { forgetRom, loadStoredRom, storeRom } from './rom-store';
@@ -149,6 +150,8 @@ class GameView {
     this.ctx = canvas.getContext('2d')!;
     this.image = this.ctx.createImageData(FRAME_W, FRAME_H);
     this.bindInput(canvas);
+    // Our own voices take over from the browser's once they're ready, if this player wants them.
+    ownVoices()?.then((v) => v && this.voices.use({ say: (text, part) => v.say(text, part, this.audio.speech()), stop: () => v.stop() }));
     requestAnimationFrame(this.frame);
     // Handy in the browser console: maniac.ls.session.engine, maniac.uis[0].options, ...
     (globalThis as unknown as { maniac: GameView }).maniac = this;
@@ -499,6 +502,10 @@ async function home() {
   }
   $('lobby').hidden = false;
   $('forget-rom').hidden = false;
+  // Loaded here too, so a game on this screen starts with them.
+  ownVoices();
+  offerVoices($('home'), $('board'));
+  voicesLink($('voices-link'));
   const kids = () => [$<HTMLSelectElement>('kid-1').value, $<HTMLSelectElement>('kid-2').value] as KidName[];
   const valid = () => {
     const [a, b] = kids();
@@ -555,6 +562,7 @@ async function gamePage(token: string) {
     if (r.ok && body?.initials) $<HTMLInputElement>('gp-initials').value = body.initials;
     setMessage('gp-initials-msg', r.ok ? 'Saved.' : 'One to three letters.');
   };
+  offerVoices($('gamepage'), $('gp-rom'));
   $('gp-play').onclick = async () => {
     if (!(await loadRomQuietly())) await askForRom($('gp-rom'));
     location.hash = `t=${token}&play`;

@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, describe, expect, test } from 'bun:test';
-import { rmSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from '../src/server/main';
 import type { CreateGameResponse, SeatInfo, ServerMessage } from '../src/server/protocol';
@@ -161,5 +161,30 @@ describe('relay server', () => {
     } finally {
       for (const f of [path, `${path}-wal`, `${path}-shm`]) rmSync(f, { force: true });
     }
+  });
+});
+
+describe('the web client', () => {
+  const root = `${tmpdir()}/maniac-web-${process.pid}`;
+  mkdirSync(`${root}/voices/phonon-tts-1.0.0`, { recursive: true });
+  writeFileSync(`${root}/index.html`, '<!doctype html>the page');
+  writeFileSync(`${root}/voices/phonon-tts-1.0.0/worker.js`, '// the worker');
+  const web = createServer({ port: 0, dbPath: ':memory:', webRoot: root }).server;
+  const get = (path: string) => fetch(`http://localhost:${web.port}${path}`);
+  afterAll(() => {
+    web.stop(true);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test("any address is the page, except a missing file of our voices' program", async () => {
+    expect(await (await get('/')).text()).toBe('<!doctype html>the page');
+    expect(await (await get('/no/such/thing.js')).text()).toBe('<!doctype html>the page');
+    // A worker would try to run the page, and keep failing.
+    const missing = await get('/voices/phonon-tts-1.0.0/nope.js');
+    expect(missing.status).toBe(404);
+    expect((await get('/voices/phonon-tts-1.0.0')).status).toBe(404);
+    const worker = await get('/voices/phonon-tts-1.0.0/worker.js');
+    expect(await worker.text()).toBe('// the worker');
+    expect(worker.headers.get('cache-control')).toContain('immutable');
   });
 });

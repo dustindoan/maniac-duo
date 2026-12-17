@@ -1,8 +1,11 @@
-// Voices: characters' lines read aloud by the browser's speech synthesis, as they appear in the
-// rooms this screen shows. Only lines a character says (the ones with mouth animation), not
+// Voices: characters' lines read aloud as they appear in the rooms this screen shows, in our own
+// voices once this browser has them (src/voices/), and by the browser's speech synthesis until
+// then or without them. Only lines a character says (the ones with mouth animation), not
 // narration. Presentation only: it reads the world and never changes it.
 
 import type { Session } from '../engine/session';
+import { type Part, partFor } from '../voices/cast';
+import { sayable } from '../voices/sayable';
 
 /** A line someone says. */
 export interface SpokenLine {
@@ -22,6 +25,13 @@ export class NewLines {
     this.shown = new Set(now.keys());
     return fresh;
   }
+}
+
+/** Our own voices (src/voices/speaker.ts), as the lines need them. */
+export interface OwnVoices {
+  /** Say `text` as `part`. Resolves once it has been said or stopped; rejects if the voices broke. */
+  say(text: string, part: Part): Promise<void>;
+  stop(): void;
 }
 
 /** What a line sounds like read aloud: NES line breaks and the '^' ellipsis glyph made speakable. */
@@ -70,9 +80,14 @@ const VOICES_KEY = 'maniac-duo.voices';
 export class Voices {
   enabled = true;
   private lines = new NewLines();
-  /** The line being spoken (kept referenced, or Chrome may drop its end event), and the next. */
-  private speaking: SpeechSynthesisUtterance | null = null;
+  /**
+   * The line being spoken: the browser's utterance (kept referenced, or Chrome may drop its end
+   * event), or a turn of our own voices. And the next line.
+   */
+  private speaking: object | null = null;
   private next: SpokenLine | null = null;
+  /** Our own voices, once ready. Until then, or if they break, the browser's. */
+  private ours: OwnVoices | null = null;
 
   constructor(
     private muted: () => boolean,
@@ -95,6 +110,12 @@ export class Voices {
     this.next = null;
     this.speaking = null;
     this.synth?.cancel();
+    this.ours?.stop();
+  }
+
+  /** Speak in our own voices from the next line on. */
+  use(ours: OwnVoices) {
+    this.ours = ours;
   }
 
   /** Call once per engine tick: says whatever characters have just started saying. */
@@ -105,14 +126,21 @@ export class Voices {
   /** Lines that just appeared: say the latest now, or once the current line ends. */
   hear(fresh: SpokenLine[]) {
     // An end event the browser never sent: nothing is really speaking any more.
-    if (this.speaking && this.synth && !this.synth.speaking && !this.synth.pending) this.speaking = null;
-    if (!fresh.length || !this.synth || !this.enabled || this.muted()) return;
+    if (this.speaking && this.byBrowser && this.synth && !this.synth.speaking && !this.synth.pending) this.speaking = null;
+    if (!fresh.length || !(this.synth || this.ours) || !this.enabled || this.muted()) return;
     const latest = fresh[fresh.length - 1];
     if (this.speaking) this.next = latest;
     else this.say(latest);
   }
 
+  /** Whether the line being spoken is the browser's. */
+  private get byBrowser() {
+    return typeof SpeechSynthesisUtterance === 'function' && this.speaking instanceof SpeechSynthesisUtterance;
+  }
+
   private say(l: SpokenLine) {
+    if (this.ours) return this.sayOurs(this.ours, l);
+    if (!this.synth) return;
     const u = new SpeechSynthesisUtterance(speakable(l.text));
     const p = PROFILES[l.actor] ?? { pitch: 1 };
     u.voice = this.voiceFor(l, p);
@@ -121,15 +149,32 @@ export class Voices {
     u.pitch = p.pitch;
     u.rate = RATE * (p.rate ?? 1);
     u.volume = 1;
-    u.onend = u.onerror = () => {
-      if (this.speaking !== u) return;
-      this.speaking = null;
-      const n = this.next;
-      this.next = null;
-      if (n && this.enabled && !this.muted()) this.say(n);
-    };
+    u.onend = u.onerror = () => this.done(u);
     this.speaking = u;
-    this.synth!.speak(u);
+    this.synth.speak(u);
+  }
+
+  private sayOurs(ours: OwnVoices, l: SpokenLine) {
+    const turn = {};
+    this.speaking = turn;
+    ours.say(sayable(l.text), partFor(l.actor)).then(
+      () => this.done(turn),
+      (e) => {
+        // Broken (the worker died, say): the browser's voices from now on.
+        console.warn('voices: ours stopped working, so the browser speaks:', e);
+        if (this.ours === ours) this.ours = null;
+        this.done(turn);
+      },
+    );
+  }
+
+  /** A line has been said: say the one waiting, if any. */
+  private done(turn: object) {
+    if (this.speaking !== turn) return;
+    this.speaking = null;
+    const n = this.next;
+    this.next = null;
+    if (n && this.enabled && !this.muted()) this.say(n);
   }
 
   /**

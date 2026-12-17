@@ -184,12 +184,25 @@ in the browser beside the chip, not through the game's driver, whose effects wou
 music, and nothing in the game depends on them.
 
 Voices are ours too: characters' lines (anything a character says, the lines with mouth
-animation, never narration) are read aloud by the browser's speech synthesis as they appear on
-your screen (`src/web/voices.ts`). Each character gets an English system voice of the right
-kind and a pitch of their own (a voice named like them if there is one). A line is let finish;
-a line still waiting its turn when another appears is dropped, so speech is never more than a
-line behind the text. The waiting line is kept by us rather than queued in the browser, because
-Chrome can lose a chosen voice after `speechSynthesis.cancel()`. V toggles voices; M silences them with everything else.
+animation, never narration) are read aloud as they appear on your screen (`src/web/voices.ts`).
+A line is let finish; a line still waiting its turn when another appears is dropped, so speech is
+never more than a line behind the text. V toggles voices; M silences them with everything else.
+
+They're made in the player's browser, from the text, as they're said, so nothing from the ROM
+leaves it and no recordings exist. Players who agree to a download (75 MB, once) get our own: the
+Phonon 31m speech model (Apache-2.0) runs in a worker through phonon-tts, and each character has
+one of Gradium's ready-made voices, a pitch and, for the creatures, an effect (`src/voices/cast.ts`).
+The model and voices come from Hugging Face, pinned to fixed commits (`src/voices/files.ts`); the
+program comes from this site, in its own folder, where a missing file is a 404 rather than the page.
+A line starts sounding 35 to 134 ms after its text appears on a laptop (measured in a spike), and
+is made about five times faster than it plays. After loading, the device is timed: one that makes
+speech less than twice as fast as it plays keeps the browser's voices. Before our voices are
+ready, if they're declined, too slow or break, the browser's own speech synthesis speaks: each
+character gets an English system voice of the right kind and a pitch of their own (a voice named
+like them if there is one). Its waiting line is kept by us rather than queued in the browser,
+because Chrome can lose a chosen voice after `speechSynthesis.cancel()`. The game's text goes to
+our voices through `src/voices/sayable.ts`, which spells the few words the model misreads (and the
+game's shouting, in capitals) the way it says them right.
 
 There is one driver, as there was one chip: both players hear every sound and the music, whichever
 room it comes from, and a sound effect mutes the music while it plays, as in the original.
