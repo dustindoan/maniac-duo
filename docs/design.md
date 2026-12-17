@@ -82,6 +82,14 @@ whatever started them, with these rules:
   end (`Slot.held`): the player can't act meanwhile, so nothing would ever release it.
 - **Distances between different rooms are infinite.** With several rooms live, "nearest kid" must
   never find someone in another room.
+- **Kids nobody plays** (`SessionOptions.extra`): the original group is Dave and two picks
+  (Var[47], Var[48], Var[49]), and the selection script takes no third pick. So the session
+  boxes any further kid on the selection screen itself, after the players' picks, and puts them
+  in the yard. The intro reads a box as a pick, so they say their line and get their CD player.
+  Nothing controls them. New games have a fourth kid this way: the one next to Dave, or the next
+  one along if a player took them. An online game stores its kids nobody plays with the rest of
+  the game (`GameInfo.extra`), and games from before them have none. It's a first step toward a
+  third player.
 
 The rest follows ScummVM: walk boxes and the box matrix, actor walking in 8x2-pixel steps, costume
 animation, object state bits, inventory, messages and talk timing.

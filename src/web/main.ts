@@ -1,6 +1,6 @@
 // Browser client: your ROM stays local; the game runs here; the server only orders commands.
 import { Lockstep, stateHash } from '../engine/lockstep';
-import type { Command, KidName } from '../engine/session';
+import { type Command, type KidName, LINEUP } from '../engine/session';
 import { surface, toRGBA } from '../gfx/nes';
 import { FRAME_H, FRAME_W, SOLO_H, ViewRenderer } from '../gfx/view';
 import { crc32 } from '../rom/crc32';
@@ -133,8 +133,10 @@ class GameView {
     seed: number,
     rules: number,
     public controls: Controls,
+    /** Kids in the group whom nobody plays. */
+    extra: KidName[] = [],
   ) {
-    this.ls = new Lockstep(rom!, { kids, seed, rules });
+    this.ls = new Lockstep(rom!, { kids, extra, seed, rules });
     this.renderer = new ViewRenderer(rom!);
     this.uis = [1, 2].map((p) => new PlayerUI(p, () => this.ls.session, controls.send));
     const canvas = $<HTMLCanvasElement>('screen');
@@ -364,11 +366,17 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 const seatLink = (token: string) => `${location.origin}${location.pathname}${location.search}#t=${token}`;
 const copyButton = (button: string, input: string) => ($(button).onclick = () => navigator.clipboard?.writeText($<HTMLInputElement>(input).value));
 
+/**
+ * A fourth kid joins the group: the one next to Dave on the selection screen, or the next one
+ * along if a player picked them. Nobody plays them yet; they only wait in the yard.
+ */
+const fourthKid = (kids: KidName[]) => [LINEUP.find((k) => !kids.includes(k))!];
+
 function startLocal(kids: KidName[]) {
   show('game');
   $('back').onclick = () => confirm("Leave this game? A game on one screen isn't saved.") && location.reload();
   const queue: Command[] = [];
-  const view = new GameView(kids, (Math.random() * 2 ** 31) | 1, RULES, { local: [1, 2], send: (c) => queue.push(c) });
+  const view = new GameView(kids, (Math.random() * 2 ** 31) | 1, RULES, { local: [1, 2], send: (c) => queue.push(c) }, fourthKid(kids));
   setMessage(
     'game-status',
     touch()
@@ -405,7 +413,7 @@ function startOnline(token: string) {
         return;
       }
       me = msg.player;
-      view = new GameView(msg.game.kids, msg.game.seed, msg.game.rules, { local: [me], send });
+      view = new GameView(msg.game.kids, msg.game.seed, msg.game.rules, { local: [me], send }, msg.game.extra);
       view.online = new Set(msg.online);
       view.onHash = (tick, hash) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type: 'hash', tick, hash }));
       view.onDesync = (tick) => {
@@ -456,7 +464,7 @@ function startOnline(token: string) {
 }
 
 async function createOnline(kids: KidName[]) {
-  const res = await fetch('/api/games', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kids, romCrc }) });
+  const res = await fetch('/api/games', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kids, extra: fourthKid(kids), romCrc }) });
   if (!res.ok) {
     const err = (await res.json().catch(() => null)) as { error?: string } | null;
     setMessage('lobby-error', res.status === 400 || !err?.error ? 'Could not create a game on this server.' : err.error);

@@ -131,7 +131,7 @@ describe('limits', () => {
 
   test('games nobody joined are deleted after a while; played ones stay', () => {
     const s = new Store(':memory:');
-    const game = (id: string, createdAt: number) => ({ id, kids: ['bernard', 'michael'] as ['bernard', 'michael'], seed: 1, romCrc: 1, rules: 1, createdAt });
+    const game = (id: string, createdAt: number) => ({ id, kids: ['bernard', 'michael'] as ['bernard', 'michael'], extra: [], seed: 1, romCrc: 1, rules: 1, createdAt });
     s.createGame(game('old', 0), [{ player: 1, kid: 'bernard', token: 'a' }]);
     s.createGame(game('played', 0), [{ player: 1, kid: 'bernard', token: 'b' }]);
     s.createGame(game('new', Date.now()), [{ player: 1, kid: 'bernard', token: 'c' }]);

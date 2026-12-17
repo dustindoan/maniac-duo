@@ -4,6 +4,7 @@
 import type { Rom } from '../rom/rom';
 import { Scorer } from '../score/scorer';
 import { storyFor } from '../story';
+import { putActor } from './actor';
 import { Engine, NUM_ACTORS, V } from './engine';
 
 /** Kid actor numbers and their selection-screen objects (room 45). */
@@ -17,7 +18,22 @@ export const KIDS = {
 } as const;
 export type KidName = keyof typeof KIDS;
 
+/** The selection screen's kids, left to right after Dave. */
+export const LINEUP: readonly KidName[] = ['razor', 'bernard', 'syd', 'wendy', 'jeff', 'michael'];
+
 const SELECT_ROOM = 45;
+/**
+ * The first room (the front yard), and where kids nobody plays wait in it. Script 1 puts Dave and
+ * the two picks at (15,59), (20,50) and (22,55); these stay clear of where the intro walks Dave
+ * (to (5,60), then (14,57)) and Bernard (to the bottom right corner and back).
+ */
+const YARD = 44;
+const EXTRA_SPOTS = [
+  [25, 56],
+  [24, 49],
+  [18, 61],
+  [9, 61],
+] as const;
 /** CURRENT_LIGHTS bits (ScummVM's LIGHTMODE_room_lights_on and LIGHTMODE_flashlight_on). */
 const LIGHTS_ON = 2;
 const FLASHLIGHT_ON = 4;
@@ -49,6 +65,11 @@ export interface Card {
 
 export interface SessionOptions {
   kids: KidName[];
+  /**
+   * Kids who join the group but whom nobody plays: boxed on the selection screen after the
+   * players' picks, and standing in the yard when the game starts. Nothing controls them.
+   */
+  extra?: KidName[];
   seed?: number;
   /** Skip the title sequence and intro cutscenes (useful for tests). */
   skipIntro?: boolean;
@@ -61,6 +82,7 @@ export class Session {
   /** Times the game has started over ("Press 'B' button play again" after a game over). */
   restarts = 0;
   private selection: number[];
+  private extra: KidName[];
   private selectStage = 0;
   private selectWait = 0;
   ready = false;
@@ -82,6 +104,10 @@ export class Session {
     public opts: SessionOptions,
   ) {
     this.selection = opts.kids.map((k) => KIDS[k].select);
+    this.extra = opts.extra ?? [];
+    const party = [...opts.kids, ...this.extra];
+    if (new Set(party).size < party.length) throw new Error(`a kid can only be in the group once: ${party.join(', ')}`);
+    if (this.extra.length > EXTRA_SPOTS.length) throw new Error(`at most ${EXTRA_SPOTS.length} kids nobody plays`);
     this.engine = this.newEngine();
   }
 
@@ -150,25 +176,41 @@ export class Session {
     const e = this.engine;
     const sys = e.ctxs[0];
     if (this.opts.skipIntro && sys.cutscene) e.abortCutscene(0);
-    if (sys.room === SELECT_ROOM && this.selectStage <= this.selection.length) {
+    // The players' picks, then the kids nobody plays, then START.
+    const picks = this.selection.length + this.extra.length;
+    if (sys.room === SELECT_ROOM && this.selectStage <= picks) {
       if (this.selectWait > 0) {
         this.selectWait--;
         return;
       }
       // Each selection object runs script 114, which plays a sound before registering the pick.
       if (e.isScriptRunning(114)) return;
-      const obj = this.selectStage < this.selection.length ? this.selection[this.selectStage] : START_OBJECT;
-      e.execSentence(0, 13, obj);
-      this.selectStage++;
+      const stage = this.selectStage++;
       this.selectWait = 2;
+      if (stage < this.selection.length) e.execSentence(0, 13, this.selection[stage]);
+      else if (stage < picks) this.join(stage - this.selection.length);
+      else e.execSentence(0, 13, START_OBJECT);
       return;
     }
-    if (this.selectStage > this.selection.length && !sys.cutscene && e.players.every((_, i) => e.canAct(i + 1))) {
+    if (this.selectStage > picks && !sys.cutscene && e.players.every((_, i) => e.canAct(i + 1))) {
       this.ready = true;
       // The original starts you as Dave, with his theme playing; here the players' kids take over.
       e.playKidTheme(1);
       if (e.story) e.runScript(e.story.start, false, false, 0);
     }
+  }
+
+  /**
+   * The i-th kid nobody plays joins the group. Script 114 takes only two picks, so this does what
+   * a third pick would: box the kid on the selection screen (the intro gives every boxed kid a
+   * line, and every kid in the yard their CD player), and put them in the yard with the others.
+   */
+  private join(i: number) {
+    const e = this.engine;
+    const kid = KIDS[this.extra[i]];
+    const [x, y] = EXTRA_SPOTS[i];
+    e.drawObject(kid.select, 0xff, 0xff);
+    putActor(e, e.actors[kid.actor], x, y, YARD);
   }
 
   apply(cmd: Command): boolean {
